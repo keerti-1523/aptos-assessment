@@ -92,9 +92,17 @@ class Service:
         except Exception:
             return  # keep the last known-good version; the next poll or NOTIFY will retry
         if row is not None:
-            self._set_active_version(row["version"])
+            self._set_active_version(row["version"], conn)
 
-    def _set_active_version(self, v: int) -> None:
+    def _set_active_version(self, v: int, conn=None) -> None:
+        with self._lock:
+            if self._active_version is not None and v <= self._active_version:
+                return
+        if v not in self._rulesets:  # compile before switching, so no quote pays the compile cost
+            try:
+                self.ruleset(conn, v) if conn is not None else self._load_ruleset(v)
+            except Exception:
+                pass  # the first quote will load it instead
         with self._lock:
             if self._active_version is None or v > self._active_version:
                 self._active_version = v
@@ -129,7 +137,7 @@ class Service:
         row = conn.execute("SELECT version FROM active_version").fetchone()
         if row is None:
             raise NotFound("no rule set has been published yet")
-        self._set_active_version(row["version"])
+        self._set_active_version(row["version"], conn)
         return row["version"]
 
     def _load_ruleset(self, version: int) -> RuleSet:
