@@ -28,6 +28,7 @@ async def lifespan(app: FastAPI):
             if attempt == 29:
                 raise
             time.sleep(1)
+    service.start_version_listener()
     yield
     service.close()
 
@@ -92,6 +93,11 @@ def create_quote(body: QuoteIn):
 @app.get("/quotes/{quote_id}")
 def get_quote(quote_id: str):
     return service.get_quote(quote_id)
+
+
+@app.get("/quotes/{quote_id}/replay")
+def replay_quote(quote_id: str):
+    return service.replay_quote(quote_id)
 
 
 @app.post("/orders", status_code=201)

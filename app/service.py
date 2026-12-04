@@ -7,13 +7,19 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import threading
 import uuid
 from pathlib import Path
 
+import psycopg
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 from psycopg_pool import ConnectionPool
+
+log = logging.getLogger(__name__)
+VERSION_CHANNEL = "rule_version_published"
+POLL_SECONDS = 1.0
 
 from .engine import CustomerCtx, price_cart
 from .rules import RuleSet, compile_ruleset
@@ -34,17 +40,64 @@ class Conflict(Exception):
 
 class Service:
     def __init__(self, dsn: str, pool_size: int = 10):
+        self.dsn = dsn
         self.pool = ConnectionPool(dsn, min_size=1, max_size=pool_size, kwargs={"row_factory": dict_row}, open=True)
         self._rulesets: dict[int, RuleSet] = {}
         self._lock = threading.Lock()
+        self._active_version: int | None = None  # in-memory cache; see start_version_listener
+        self._stop = threading.Event()
+        self._listener: threading.Thread | None = None
 
     def migrate(self) -> None:
         with self.pool.connection() as conn:
             conn.execute("SELECT pg_advisory_xact_lock(42)")
             conn.execute(SCHEMA)
+        self._refresh_active_version()
+
+    def start_version_listener(self) -> None:
+        """Keep the active-version cache warm via LISTEN/NOTIFY, with a 1 s poll as a fallback
+        for a missed notification (DESIGN §5: a quote never mixes versions either way, because
+        it loads the compiled rule set for whatever version it reads, snapshotted once)."""
+        if self._listener is None:
+            self._listener = threading.Thread(target=self._listen_loop, daemon=True)
+            self._listener.start()
 
     def close(self) -> None:
+        self._stop.set()
+        if self._listener is not None:
+            self._listener.join(timeout=POLL_SECONDS + 1)
         self.pool.close()
+
+    def _listen_loop(self) -> None:
+        while not self._stop.is_set():
+            try:
+                with psycopg.connect(self.dsn, autocommit=True, row_factory=dict_row) as conn:
+                    conn.execute(f"LISTEN {VERSION_CHANNEL}")
+                    self._refresh_active_version(conn)
+                    while not self._stop.is_set():
+                        for note in conn.notifies(timeout=POLL_SECONDS):  # fast path
+                            self._set_active_version(int(note.payload))
+                        self._refresh_active_version(conn)  # 1 s poll: catches a missed NOTIFY
+            except Exception:
+                log.exception("version listener lost its connection; retrying in %ss", POLL_SECONDS)
+                self._stop.wait(POLL_SECONDS)
+
+    def _refresh_active_version(self, conn=None) -> None:
+        try:
+            if conn is not None:
+                row = conn.execute("SELECT version FROM active_version").fetchone()
+            else:
+                with self.pool.connection() as c:
+                    row = c.execute("SELECT version FROM active_version").fetchone()
+        except Exception:
+            return  # keep the last known-good version; the next poll or NOTIFY will retry
+        if row is not None:
+            self._set_active_version(row["version"])
+
+    def _set_active_version(self, v: int) -> None:
+        with self._lock:
+            if self._active_version is None or v > self._active_version:
+                self._active_version = v
 
     # ---- rule sets -------------------------------------------------------------------------
 
@@ -60,12 +113,23 @@ class Service:
                          (v, Jsonb(raw_rules), checksum))
             conn.execute("INSERT INTO active_version (id, version) VALUES (true, %s) "
                          "ON CONFLICT (id) DO UPDATE SET version = EXCLUDED.version", (v,))
+            conn.execute("SELECT pg_notify(%s, %s)", (VERSION_CHANNEL, str(v)))
+        self._set_active_version(v)  # the publisher sees its own write immediately, not after NOTIFY
         return {"version": v, "checksum": checksum, "rules": len(raw_rules)}
 
-    def active_version(self, conn) -> int:
+    def active_version(self, conn=None) -> int:
+        """The cached version when the listener is running (no DB round trip); otherwise a direct read."""
+        with self._lock:
+            v = self._active_version
+        if v is not None:
+            return v
+        if conn is None:
+            with self.pool.connection() as c:
+                return self.active_version(c)
         row = conn.execute("SELECT version FROM active_version").fetchone()
         if row is None:
             raise NotFound("no rule set has been published yet")
+        self._set_active_version(row["version"])
         return row["version"]
 
     def ruleset(self, conn, version: int) -> RuleSet:
@@ -129,6 +193,21 @@ class Service:
         if row is None:
             raise NotFound(f"quote {quote_id} not found")
         return {"quote_id": row["id"], "customer_id": row["customer_id"], **row["result"]}
+
+    def replay_quote(self, quote_id: str) -> dict:
+        """Reprice the stored cart and customer-context snapshot under the version that priced
+        it originally, regardless of what is active now, and assert it matches byte-for-byte."""
+        with self.pool.connection() as conn:
+            row = conn.execute("SELECT * FROM quotes WHERE id = %s", (quote_id,)).fetchone()
+            if row is None:
+                raise NotFound(f"quote {quote_id} not found")
+            rs = self.ruleset(conn, row["version"])
+        ctx = self.ctx_from_json(row["customer_ctx"])
+        replayed = price_cart(rs, row["lines"], ctx)
+        matches = replayed == row["result"]
+        if not matches:  # the engine is pure, so only a stored-rules change could ever cause this
+            raise Conflict("REPLAY_MISMATCH", f"replay of {quote_id} under version {row['version']} does not match the stored result")
+        return {"quote_id": quote_id, "customer_id": row["customer_id"], "matches": matches, **replayed}
 
     # ---- orders: redeem with exactly-once customer claims ---------------------------------------
 

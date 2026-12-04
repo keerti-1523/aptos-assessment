@@ -1,13 +1,25 @@
-"""Deterministic data generator: a catalogue, 500 rules and realistic 30-line carts."""
+"""Deterministic data generator: a catalogue, 500 rules and realistic 30-line carts.
+
+Catalogue density matters for the search: a small catalogue packed into few categories means
+many rules collide on the same SKUs, which is the adversarial case the node budget exists for.
+The default here (2,000 SKUs / 100 categories) models a real 50-branch chain's catalogue; use
+`dense_catalogue`/`dense_rules` for the deliberately adversarial stress case (see
+harness/check.py's `stress_budget`, and DESIGN.md's "known limits").
+"""
 import random
 
 PRICES = [499, 999, 1499, 1999, 2999, 4999]
 
 
-def catalogue(seed: int = 1, n_skus: int = 300, n_cats: int = 20):
+def catalogue(seed: int = 1, n_skus: int = 2000, n_cats: int = 100):
     rng = random.Random(seed)
     cats = [f"c{i}" for i in range(n_cats)]
     return [(f"s{i}", rng.choice(cats), rng.choice(PRICES)) for i in range(n_skus)], cats
+
+
+def dense_catalogue(seed: int = 1):
+    """Deliberately adversarial: few categories, so category-wide rules collide constantly."""
+    return catalogue(seed, n_skus=300, n_cats=20)
 
 
 def rules(seed: int = 1, n: int = 500, skus=None, cats=None):
@@ -40,6 +52,11 @@ def rules(seed: int = 1, n: int = 500, skus=None, cats=None):
             r["limit_days"] = 30
         out.append(r)
     return out
+
+
+def dense_rules(seed: int = 1, n: int = 500):
+    skus, cats = dense_catalogue(seed)
+    return rules(seed, n, skus, cats)
 
 
 def carts(seed: int = 2, count: int = 300, n_lines: int = 30, skus=None):

@@ -1,6 +1,6 @@
 """Invariant checker that drives the running service over HTTP (through the load balancer).
 
-    python -m harness.check --url http://localhost:8080 golden determinism
+    python -m harness.check --url http://localhost:8080 golden determinism replay redemption_race
 
 Exits non-zero if any invariant fails. Each check prints one PASS/FAIL line.
 """
@@ -9,6 +9,8 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+import uuid
+from concurrent.futures import ThreadPoolExecutor
 
 import httpx
 
@@ -67,7 +69,78 @@ def check_determinism(c: httpx.Client, n: int = 1000) -> bool:
     return ok
 
 
-CHECKS = {"golden": check_golden, "determinism": check_determinism}
+def check_replay(c: httpx.Client, n: int = 200) -> bool:
+    """DoD: publish a new version mid-load; 200 old quotes must still replay to their own total."""
+    c.post("/rulesets", json={"rules": datagen.rules(seed=5)}).raise_for_status()
+    cart = next(datagen.carts(seed=42, count=1))
+    quotes = [c.post("/quotes", json={"lines": cart}).json() for _ in range(n)]
+    c.post("/rulesets", json={"rules": datagen.rules(seed=6)}).raise_for_status()  # version bump mid-load
+    bad = []
+    for q in quotes:
+        r = c.get(f"/quotes/{q['quote_id']}/replay")
+        rj = r.json()
+        if r.status_code != 200 or not rj.get("matches") or rj["total"] != q["total"] or rj["version"] != q["version"]:
+            bad.append(q["quote_id"])
+    ok = not bad
+    print(f"{'PASS' if ok else 'FAIL'} replay: {n - len(bad)}/{n} old quotes replay to their original "
+          f"total after a version was published mid-load")
+    return ok
+
+
+def check_redemption_race(c: httpx.Client, base_url: str, n: int = 200) -> bool:
+    """DoD: 200 concurrent redemptions of a once-per-30-days offer, across replicas -> exactly 1 wins."""
+    cust = f"race-{uuid.uuid4().hex[:8]}"
+    rules = [{"id": "ONCE", "type": "amount_off", "target": {"sku": "RACE1"}, "amount": 500, "limit_days": 30},
+             {"id": "BASE", "type": "percent_off", "target": {"sku": "RACE1"}, "value_bp": 1000}]
+    c.post("/rulesets", json={"rules": rules}).raise_for_status()
+    cart = [{"line_id": "l", "sku": "RACE1", "category": "race", "unit_price": 2000, "qty": 1}]
+    quotes = [c.post("/quotes", json={"lines": cart, "customer_id": cust}).json() for _ in range(n)]
+    if not all(any(a["rule"] == "ONCE" for a in q["trace"]["applied"]) for q in quotes):
+        print("FAIL redemption_race: ONCE was not applied on every quote before redeeming")
+        return False
+
+    def redeem(q):
+        with httpx.Client(base_url=base_url, timeout=30) as cc:  # own client per thread: load-balances independently
+            r = cc.post("/orders", json={"quote_id": q["quote_id"]}, headers={"Idempotency-Key": uuid.uuid4().hex})
+            return r.json()
+
+    with ThreadPoolExecutor(n) as ex:
+        orders = list(ex.map(redeem, quotes))
+    winners = [o for o in orders if "ONCE" in o.get("claims", [])]
+    losers = [o for o in orders if "ONCE" not in o.get("claims", [])]
+    reasons_ok = all({"rule": "ONCE", "reason": "customer_limit_used"} in o.get("trace", {}).get("rejected", [])
+                     for o in losers)
+    ok = len(winners) == 1 and len(losers) == n - 1 and reasons_ok
+    print(f"{'PASS' if ok else 'FAIL'} redemption_race: {len(winners)}/{n} concurrent redemptions across "
+          f"replicas won the once-per-30-days claim (expected exactly 1); losers repriced and traced correctly: {reasons_ok}")
+    return ok
+
+
+def check_stress_budget(c: httpx.Client, n: int = 30) -> bool:
+    """Adversarial, deliberately dense catalogue (see DESIGN's known limits): the search budget
+    must still return a correct, reconciled quote, every time, however much it has to truncate."""
+    c.post("/rulesets", json={"rules": datagen.dense_rules(seed=9)}).raise_for_status()
+    skus, _ = datagen.dense_catalogue(9)
+    bad, truncated = [], 0
+    for cart in datagen.carts(seed=77, count=n, skus=skus):
+        r = c.post("/quotes", json={"lines": cart})
+        if r.status_code != 201:
+            bad.append(("http", r.status_code))
+            continue
+        q = r.json()
+        errs = money_invariants(q)
+        if errs:
+            bad.append((q["quote_id"], errs))
+        truncated += q["trace"]["search"]["truncated"]
+    ok = not bad
+    print(f"{'PASS' if ok else 'FAIL'} stress_budget: {n - len(bad)}/{n} dense-catalogue quotes stayed "
+          f"correct and reconciled ({truncated}/{n} hit the search budget and finished greedily)")
+    return ok
+
+
+CHECKS = {"golden": check_golden, "determinism": check_determinism, "replay": check_replay,
+          "redemption_race": lambda c: check_redemption_race(c, str(c.base_url)),
+          "stress_budget": check_stress_budget}
 
 
 def main() -> None:

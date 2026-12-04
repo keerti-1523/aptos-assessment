@@ -123,6 +123,44 @@ def test_nth_visit_counts_confirmed_orders(svc):
         svc.confirm_order(o["order_id"])
 
 
+def test_replay_matches_quote_under_its_own_version(svc):
+    svc.publish([ONCE, FALLBACK])
+    q = svc.quote(CART, None)
+    v1 = q["version"]
+    svc.publish([FALLBACK])  # publish a newer version in between; replay must still use v1
+    replay = svc.replay_quote(q["quote_id"])
+    assert replay["matches"] and replay["total"] == q["total"] and replay["version"] == v1
+    assert replay["trace"] == q["trace"]
+
+
+def test_replay_endpoint_over_many_old_quotes_after_mid_load_publish(svc):
+    svc.publish([ONCE, FALLBACK])
+    quotes = [svc.quote(CART, None) for _ in range(200)]
+    svc.publish([FALLBACK])  # version bump mid-load, like the panel's live run
+    svc.publish([ONCE, FALLBACK, {"id": "NEW", "type": "amount_off", "target": {"sku": "SH1"}, "amount": 50}])
+    for q in quotes:
+        replay = svc.replay_quote(q["quote_id"])
+        assert replay["matches"] and replay["total"] == q["total"]
+
+
+def test_active_version_cache_updates_without_a_db_round_trip(svc):
+    svc.start_version_listener()
+    v = svc.publish([FALLBACK])["version"]
+    for _ in range(50):
+        if svc._active_version == v:
+            break
+        import time as _t
+        _t.sleep(0.05)
+    assert svc._active_version == v
+    # simulate a missed NOTIFY: another process moves the pointer without publish()'s own cache update
+    v2 = svc.publish([FALLBACK, ONCE])["version"]
+    with svc._lock:
+        svc._active_version = v  # roll the cache back, as if this replica missed the NOTIFY
+    import time as _t
+    _t.sleep(1.3)  # the 1s poll fallback should pick it back up
+    assert svc._active_version == v2
+
+
 def test_partial_return_refunds_net_paid(svc):
     svc.publish([{"id": "T", "type": "spend_threshold", "threshold": 3000, "amount": 1000}])
     lines = [{"line_id": f"l{i}", "sku": f"s{i}", "category": "x", "unit_price": 1000, "qty": 1} for i in range(3)]

@@ -29,6 +29,7 @@ curl -s localhost:8080/quotes -H 'content-type: application/json' -d '{"lines":[
 | `POST /rulesets` `{rules}` | Validate the whole set, store it as a new version and make it active, in one transaction |
 | `POST /quotes` `{customer_id?, lines}` | Price a cart (read-only pricing). The quote is stored for audit |
 | `GET /quotes/{id}` | The stored quote |
+| `GET /quotes/{id}/replay` | Reprices the stored cart under the version that priced it; errors if it doesn't match exactly |
 | `POST /orders` `{quote_id}` + `Idempotency-Key` header | Redeem: claims once-per-30-days offers, repricing without any that are already used |
 | `POST /orders/{id}/confirm` · `/cancel` | Confirm consumes claims. Cancel releases them |
 | `POST /orders/{id}/returns` `{line_ids}` | Refunds what was actually paid for each line |
@@ -51,8 +52,12 @@ Money is always integer minor units. Percentages are basis points (`4000` = 40%)
 # unit + concurrency tests (engine, golden pack, Postgres-backed service tests)
 docker compose run --rm -e TEST_DATABASE_URL=postgresql://postgres:postgres@db:5432/promo_test api1 pytest -q
 
-# invariant checker over HTTP, through the load balancer
+# invariant checker over HTTP, through the load balancer (all checks; or name specific ones)
 docker compose run --rm api1 python -m harness.check --url http://lb
+docker compose run --rm api1 python -m harness.check --url http://lb redemption_race replay stress_budget
+
+# p95 load test: 30-line carts, 500 rules, 200 req/s for 15s
+docker compose run --rm api1 python -m harness.loadtest --url http://lb --rps 200 --duration 15
 ```
 
 | What | Where |
@@ -61,19 +66,21 @@ docker compose run --rm api1 python -m harness.check --url http://lb
 | Brute-force oracle, plus 1,500 random carts where the engine must equal it | `harness/oracle.py`, `tests/test_engine.py` |
 | Greedy baseline, showing where greedy fails | `harness/greedy_baseline.py` |
 | Exact-sum spread on 5,000 random splits; same cart priced 1,000 times gives identical output | `tests/test_engine.py` |
-| Exactly 1 of 40 concurrent redemptions wins; concurrent idempotent replays; abandoned and expired claims | `tests/test_service.py` |
-| Data generator (catalogue, 500 rules, 30-line carts) | `harness/datagen.py` |
-| HTTP invariant checker (golden pack, determinism across replicas, money invariants on every quote) | `harness/check.py` |
+| Exactly 1 of 40 (unit) / 200 (HTTP, across replicas) concurrent redemptions wins; idempotent replays; abandoned/expired claims | `tests/test_service.py`, `harness/check.py` (`redemption_race`) |
+| Replay: 200 old quotes still match after a version is published mid-load | `tests/test_service.py`, `harness/check.py` (`replay`) |
+| Dense "stress" catalogue: quotes stay correct even when the search budget is exceeded | `harness/check.py` (`stress_budget`) |
+| Data generator: realistic catalogue (2,000 SKUs/100 categories) by default, plus an explicitly adversarial dense one | `harness/datagen.py` |
+| p95 load test over HTTP | `harness/loadtest.py` |
 
 ## Known limits
 
-- **Search budget:** on very dense catalogues, where every cart SKU is linked by category-wide combos, the exact search can exceed its 20k-node budget. The engine then finishes greedily and the trace reports `"truncated": true`. The budget counts nodes, not time, so even those results are deterministic.
+- **Search budget:** on a deliberately dense catalogue (every cart SKU linked by category-wide combos — `harness/datagen.dense_rules`), the exact search can exceed its 20k-node budget; the engine then finishes greedily and the trace reports `"truncated": true`. The budget counts nodes, not time, so even those results are deterministic and still pass every money invariant (`stress_budget` check). On the realistic default catalogue, ~5% of 30-line carts truncate.
+- **p95 latency is CPU-bound and scales with available cores.** Pricing itself (no network/DB) measures p50 3.3 ms / p95 24 ms / max 35 ms per 30-line cart against 500 rules on the realistic catalogue — about 300 req/s of pure engine work per core. This review sandbox has only 2 CPUs shared with Postgres, two replicas and the load generator itself, so it sustains roughly 60 req/s before p95 crosses 50 ms; at 200 req/s here it queues up and p95 climbs into the hundreds of ms. **Run `harness/loadtest.py` on your own machine** (via `docker compose`, which has more cores than this review sandbox) to get the real p95 at the full target rate.
 - **Nth-visit counting** is not concurrency-safe: two orders placed at the same moment can both count as the Nth.
-- **Version switching:** replicas currently read the active version on each quote. Level 2 moves this to in-memory with NOTIFY.
 - There is no auth, tax or multi-currency support.
 - FastAPI 0.165's new native OpenTelemetry auto-instrumentation is explicitly disabled in `app/api.py` (`telemetry={...: False}`). It's off by default unless something elsewhere has configured a global OpenTelemetry provider, but on at least one Docker setup it turned on and crashed on every request due to an `opentelemetry-api` version mismatch; this project reports no telemetry, so it stays off.
 
 ## Status
 
 - **Level 1:** done. All rule types with item-level use and exclusivity, the golden pack, and the explanation trace.
-- **Level 2:** next. Quote replay endpoint, NOTIFY-driven version cache, cross-replica redemption race in the harness, and a load script reporting p95.
+- **Level 2:** done. Quote replay, an in-memory active-version cache kept warm by `LISTEN/NOTIFY` with a 1 s poll fallback, a 200-way cross-replica redemption race over HTTP, and a p95 load script (see "Known limits" for how to get a real number on your hardware).

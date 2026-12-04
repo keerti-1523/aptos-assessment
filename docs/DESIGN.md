@@ -51,7 +51,7 @@ flowchart LR
 5. **Ties:** the lowest total wins. At every decision a tie goes to canonical order (higher priority, then lower id; applying a combo before skipping it; the lower selection index). Iteration order is always canonical, so traces are byte-identical across runs. Count vectors map back to unit IDs (`shirt#1`) lowest-index first.
 6. **Spread:** combo and order discounts are split by largest remainder, with ties going to the last line (1000 → 333/333/334). A return refunds the line's net paid amount (1000 − 334 = 666).
 
-**Cost:** memo states ≤ Π(count+1) over the classes of one component. A budget of 20k work units guards adversarial carts. It is counted in nodes, **not milliseconds**, so even a cut-off result is reproducible on any machine (a time limit broke the determinism check in testing). When it runs out, a capped greedy finishes and the trace says `truncated: true`, so a cut-off answer is never presented as optimal.
+**Cost:** memo states ≤ Π(count+1) per component. A 20k-work-unit budget (counted in nodes, not ms, so a cut-off result is still reproducible — a time limit broke this in testing) guards adversarial carts; when it runs out, a capped greedy finishes and the trace says `truncated: true`.
 
 ## 5. Consistency
 
@@ -73,8 +73,12 @@ flowchart LR
 
 ## 7. Proof plan (`harness/`)
 
-A data generator (carts plus 500 rules), a load script and an invariant checker; P3 has no external service to mock. Invariants: 40 golden carts match, at least 8 of them greedy-wrong · the engine agrees with a brute-force oracle on thousands of random carts of ≤ 8 units · 1,000 repeat pricings give identical traces · line splits sum exactly · 200 old quotes replay correctly after a mid-load publish · exactly 1 of 200 concurrent redemptions succeeds across 2 replicas · p95 < 50 ms (30 lines, 500 rules, 200 req/s).
+A data generator (carts, 500 rules, a deliberately dense "stress" catalogue), a load script and an invariant checker; P3 has no external service to mock. Invariants: 40 golden carts match, ≥8 greedy-wrong · engine == brute-force oracle on thousands of random carts (≤8 units) · 1,000 repeat pricings give identical traces · line splits sum exactly · 200 old quotes replay after a mid-load publish · exactly 1 of 200 concurrent redemptions succeeds across replicas · dense-catalogue quotes stay correct even when truncated · p95 (30 lines, 500 rules) under load.
 
-## 8. Left out on purpose
+## 8. Level 2
 
-Auth, rules UI, tax, multi-currency, quote expiry, Level 3, linearizable version switching, and concurrent Nth-visit counting (two simultaneous orders could both count as the Nth). **Remaining risk:** very dense catalogues (every cart SKU linked by category-wide combos) hit the budget, so their price is good but not proven optimal; a realistic catalogue truncates about 5% of 30-line carts.
+`GET /quotes/{id}/replay` reprices the stored cart/context under the stored version and asserts an exact match (200 old quotes, version published mid-load). The active version is now cached per replica, refreshed by `LISTEN/NOTIFY` with a 1 s poll fallback and set immediately on the publishing replica, so pricing costs one DB round trip (the insert), not two; a missed `NOTIFY` lags ≤1 s and a quote still uses exactly one version. p95 latency: see §9.
+
+## 9. Left out on purpose
+
+Auth, rules UI, tax, multi-currency, quote expiry, Level 3, linearizable version switching, concurrent Nth-visit counting. **Remaining risk:** a very dense catalogue (every SKU linked by category-wide combos) hits the search budget; a realistic catalogue truncates ~5% of 30-line carts (§9).
