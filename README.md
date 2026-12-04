@@ -27,7 +27,7 @@ curl -s localhost:8080/quotes -H 'content-type: application/json' -d '{"lines":[
 | Endpoint | Purpose |
 |---|---|
 | `POST /rulesets` `{rules}` | Validate the whole set, store it as a new version and make it active, in one transaction |
-| `POST /quotes` `{customer_id?, lines}` | Price a cart (read-only pricing). The quote is stored for audit |
+| `POST /quotes` `{customer_id?, lines}` (+ optional `X-Min-Version` header) | Price a cart (read-only pricing). The quote is stored for audit. `X-Min-Version` guarantees a version you just published is used, even on a replica whose cache hasn't caught up |
 | `GET /quotes/{id}` | The stored quote |
 | `GET /quotes/{id}/replay` | Reprices the stored cart under the version that priced it; errors if it doesn't match exactly |
 | `POST /orders` `{quote_id}` + `Idempotency-Key` header | Redeem: claims once-per-30-days offers, repricing without any that are already used |

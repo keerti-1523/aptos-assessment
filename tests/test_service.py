@@ -161,6 +161,17 @@ def test_active_version_cache_updates_without_a_db_round_trip(svc):
     assert svc._active_version == v2
 
 
+def test_min_version_token_gives_read_your_writes_on_a_stale_process(svc):
+    old = svc.publish([FALLBACK])["version"]
+    new = svc.publish([ONCE, FALLBACK])["version"]
+    with svc._lock:
+        svc._active_version = old  # this process has not received the NOTIFY yet
+    assert svc.quote(CART, None)["version"] == old  # without the token: stale but self-consistent
+    with svc._lock:
+        svc._active_version = old
+    assert svc.quote(CART, None, min_version=new)["version"] == new  # with it: the new version
+
+
 def test_partial_return_refunds_net_paid(svc):
     svc.publish([{"id": "T", "type": "spend_threshold", "threshold": 3000, "amount": 1000}])
     lines = [{"line_id": f"l{i}", "sku": f"s{i}", "category": "x", "unit_price": 1000, "qty": 1} for i in range(3)]

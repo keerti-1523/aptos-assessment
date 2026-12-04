@@ -86,8 +86,8 @@ def publish(body: RuleSetIn):
 
 
 @app.post("/quotes", status_code=201)
-def create_quote(body: QuoteIn):
-    return service.quote(body.lines, body.customer_id)
+def create_quote(body: QuoteIn, x_min_version: int | None = Header(None)):
+    return service.quote(body.lines, body.customer_id, min_version=x_min_version)
 
 
 @app.get("/quotes/{quote_id}")

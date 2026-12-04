@@ -30,7 +30,9 @@ def main() -> None:
 
     with httpx.Client(base_url=args.url, timeout=30) as c:
         c.get("/health").raise_for_status()
-        c.post("/rulesets", json={"rules": datagen.rules(seed=1, n=args.rules)}).raise_for_status()
+        r = c.post("/rulesets", json={"rules": datagen.rules(seed=1, n=args.rules)})
+        r.raise_for_status()
+        headers = {"X-Min-Version": str(r.json()["version"])}
 
     n_carts = max(2000, int(args.rps * args.duration) + 10)
     carts = list(datagen.carts(seed=123, count=n_carts))
@@ -48,7 +50,7 @@ def main() -> None:
                     return
                 t0 = time.perf_counter()
                 try:
-                    r = client.post("/quotes", json={"lines": item})
+                    r = client.post("/quotes", json={"lines": item}, headers=headers)
                     dt = (time.perf_counter() - t0) * 1000
                     trunc = r.json()["trace"]["search"]["truncated"] if r.status_code == 201 else None
                     with lock:

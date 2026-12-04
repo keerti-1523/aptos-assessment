@@ -18,6 +18,13 @@ from harness import datagen
 from harness.golden_pack import CASES
 
 
+def publish(c: httpx.Client, rules: list[dict]) -> dict:
+    """Publish and return read-your-writes headers, so the next quote sees this version on any replica."""
+    r = c.post("/rulesets", json={"rules": rules})
+    r.raise_for_status()
+    return {"X-Min-Version": str(r.json()["version"])}
+
+
 def money_invariants(q: dict) -> list[str]:
     errs = []
     if sum(l["net"] for l in q["lines"]) != q["total"]:
@@ -38,8 +45,8 @@ def check_golden(c: httpx.Client) -> bool:
     for case in CASES:
         if case["customer"]:
             continue  # customer-context cases need order history; covered by tests/test_golden.py
-        c.post("/rulesets", json={"rules": case["rules"]}).raise_for_status()
-        q = c.post("/quotes", json={"lines": case["lines"]}).json()
+        h = publish(c, case["rules"])
+        q = c.post("/quotes", json={"lines": case["lines"]}, headers=h).json()
         ran += 1
         errs = money_invariants(q)
         if q["total"] != case["expected_total"]:
@@ -55,11 +62,11 @@ def check_golden(c: httpx.Client) -> bool:
 
 
 def check_determinism(c: httpx.Client, n: int = 1000) -> bool:
-    c.post("/rulesets", json={"rules": datagen.rules()}).raise_for_status()
+    h = publish(c, datagen.rules())
     cart = next(datagen.carts(seed=99, count=1))
     seen, errs = set(), []
     for _ in range(n):
-        q = c.post("/quotes", json={"lines": cart}).json()
+        q = c.post("/quotes", json={"lines": cart}, headers=h).json()
         errs += money_invariants(q)
         q.pop("quote_id")
         seen.add(json.dumps(q, sort_keys=True))
@@ -71,10 +78,10 @@ def check_determinism(c: httpx.Client, n: int = 1000) -> bool:
 
 def check_replay(c: httpx.Client, n: int = 200) -> bool:
     """DoD: publish a new version mid-load; 200 old quotes must still replay to their own total."""
-    c.post("/rulesets", json={"rules": datagen.rules(seed=5)}).raise_for_status()
+    h = publish(c, datagen.rules(seed=5))
     cart = next(datagen.carts(seed=42, count=1))
-    quotes = [c.post("/quotes", json={"lines": cart}).json() for _ in range(n)]
-    c.post("/rulesets", json={"rules": datagen.rules(seed=6)}).raise_for_status()  # version bump mid-load
+    quotes = [c.post("/quotes", json={"lines": cart}, headers=h).json() for _ in range(n)]
+    publish(c, datagen.rules(seed=6))  # version bump mid-load
     bad = []
     for q in quotes:
         r = c.get(f"/quotes/{q['quote_id']}/replay")
@@ -92,9 +99,9 @@ def check_redemption_race(c: httpx.Client, base_url: str, n: int = 200) -> bool:
     cust = f"race-{uuid.uuid4().hex[:8]}"
     rules = [{"id": "ONCE", "type": "amount_off", "target": {"sku": "RACE1"}, "amount": 500, "limit_days": 30},
              {"id": "BASE", "type": "percent_off", "target": {"sku": "RACE1"}, "value_bp": 1000}]
-    c.post("/rulesets", json={"rules": rules}).raise_for_status()
+    h = publish(c, rules)
     cart = [{"line_id": "l", "sku": "RACE1", "category": "race", "unit_price": 2000, "qty": 1}]
-    quotes = [c.post("/quotes", json={"lines": cart, "customer_id": cust}).json() for _ in range(n)]
+    quotes = [c.post("/quotes", json={"lines": cart, "customer_id": cust}, headers=h).json() for _ in range(n)]
     if not all(any(a["rule"] == "ONCE" for a in q["trace"]["applied"]) for q in quotes):
         print("FAIL redemption_race: ONCE was not applied on every quote before redeeming")
         return False
@@ -119,11 +126,11 @@ def check_redemption_race(c: httpx.Client, base_url: str, n: int = 200) -> bool:
 def check_stress_budget(c: httpx.Client, n: int = 30) -> bool:
     """Adversarial, deliberately dense catalogue (see DESIGN's known limits): the search budget
     must still return a correct, reconciled quote, every time, however much it has to truncate."""
-    c.post("/rulesets", json={"rules": datagen.dense_rules(seed=9)}).raise_for_status()
+    h = publish(c, datagen.dense_rules(seed=9))
     skus, _ = datagen.dense_catalogue(9)
     bad, truncated = [], 0
     for cart in datagen.carts(seed=77, count=n, skus=skus):
-        r = c.post("/quotes", json={"lines": cart})
+        r = c.post("/quotes", json={"lines": cart}, headers=h)
         if r.status_code != 201:
             bad.append(("http", r.status_code))
             continue

@@ -77,7 +77,7 @@ A data generator (carts, 500 rules, a deliberately dense "stress" catalogue), a 
 
 ## 8. Level 2
 
-`GET /quotes/{id}/replay` reprices the stored cart/context under the stored version and asserts an exact match (200 old quotes, version published mid-load). The active version is now cached per replica, refreshed by `LISTEN/NOTIFY` with a 1 s poll fallback and set immediately on the publishing replica, so pricing costs one DB round trip (the insert), not two; a missed `NOTIFY` lags ≤1 s and a quote still uses exactly one version. p95 latency: see §9.
+`GET /quotes/{id}/replay` reprices the stored cart/context under the stored version and asserts an exact match (200 old quotes, version published mid-load). The active version is now cached per replica, refreshed by `LISTEN/NOTIFY` with a 1 s poll fallback and set immediately on the publishing replica, so pricing costs one DB round trip (the insert), not two; a missed `NOTIFY` lags ≤1 s and a quote still uses exactly one version. A client that just published can send `X-Min-Version` (read-your-writes) to force a lagging process to re-read. p95 latency: see §9.
 
 ## 9. Left out on purpose
 

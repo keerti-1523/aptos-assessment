@@ -17,12 +17,12 @@ from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 from psycopg_pool import ConnectionPool
 
+from .engine import CustomerCtx, price_cart
+from .rules import RuleSet, compile_ruleset
+
 log = logging.getLogger(__name__)
 VERSION_CHANNEL = "rule_version_published"
 POLL_SECONDS = 1.0
-
-from .engine import CustomerCtx, price_cart
-from .rules import RuleSet, compile_ruleset
 
 CLAIM_HOLD_MINUTES = 15
 SCHEMA = (Path(__file__).parent / "schema.sql").read_text()
@@ -171,9 +171,16 @@ class Service:
 
     # ---- quotes (read-only pricing; persisted for audit/replay) -------------------------------
 
-    def quote(self, lines: list[dict], customer_id: str | None) -> dict:
+    def quote(self, lines: list[dict], customer_id: str | None, min_version: int | None = None) -> dict:
+        """`min_version` is a read-your-writes token: a client that just published version v can
+        ask for a quote at v or later, even from a process whose NOTIFY has not arrived yet."""
         with self.pool.connection() as conn:
             version = self.active_version(conn)
+            if min_version is not None and version < min_version:
+                self._refresh_active_version(conn)
+                version = self.active_version(conn)
+                if version < min_version:
+                    raise NotFound(f"rule set version {min_version} is not published")
             rs = self.ruleset(conn, version)
             # customer context only when a candidate rule depends on the customer
             cands = rs.candidates([(l.get("sku"), l.get("category")) for l in lines if isinstance(l, dict)])
