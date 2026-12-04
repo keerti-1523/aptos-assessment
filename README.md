@@ -71,6 +71,7 @@ docker compose run --rm api1 python -m harness.check --url http://lb
 - **Nth-visit counting** is not concurrency-safe: two orders placed at the same moment can both count as the Nth.
 - **Version switching:** replicas currently read the active version on each quote. Level 2 moves this to in-memory with NOTIFY.
 - There is no auth, tax or multi-currency support.
+- FastAPI 0.165's new native OpenTelemetry auto-instrumentation is explicitly disabled in `app/api.py` (`telemetry={...: False}`). It's off by default unless something elsewhere has configured a global OpenTelemetry provider, but on at least one Docker setup it turned on and crashed on every request due to an `opentelemetry-api` version mismatch; this project reports no telemetry, so it stays off.
 
 ## Status
 

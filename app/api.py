@@ -32,7 +32,11 @@ async def lifespan(app: FastAPI):
     service.close()
 
 
-app = FastAPI(title="Promotion & pricing engine", lifespan=lifespan)
+# Native OpenTelemetry auto-instrumentation (new in FastAPI 0.165) is explicitly off: this
+# project reports no telemetry, and leaving it on breaks under some opentelemetry-api builds
+# (see docs/DESIGN.md's README note / git history for the observed crash).
+app = FastAPI(title="Promotion & pricing engine", lifespan=lifespan,
+              telemetry={"tracing": False, "metrics": False, "logs": False})
 
 
 class RuleSetIn(BaseModel):
