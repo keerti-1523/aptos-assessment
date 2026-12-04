@@ -17,6 +17,7 @@ import time
 import httpx
 
 from harness import datagen
+from harness.check import wait_healthy
 
 
 def main() -> None:
@@ -29,7 +30,7 @@ def main() -> None:
     args = ap.parse_args()
 
     with httpx.Client(base_url=args.url, timeout=30) as c:
-        c.get("/health").raise_for_status()
+        wait_healthy(c)
         r = c.post("/rulesets", json={"rules": datagen.rules(seed=1, n=args.rules)})
         r.raise_for_status()
         headers = {"X-Min-Version": str(r.json()["version"])}

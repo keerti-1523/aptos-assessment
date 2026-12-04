@@ -18,6 +18,23 @@ from harness import datagen
 from harness.golden_pack import CASES
 
 
+def wait_healthy(c: httpx.Client, seconds: float = 60) -> None:
+    """Replicas may still be starting right after `docker compose up -d`; wait instead of failing."""
+    import time
+    deadline = time.monotonic() + seconds
+    while True:
+        try:
+            r = c.get("/health")
+            if r.status_code == 200:
+                return
+            last = f"HTTP {r.status_code}: {r.text[:200]}"
+        except httpx.HTTPError as e:
+            last = repr(e)
+        if time.monotonic() > deadline:
+            raise SystemExit(f"service not healthy after {seconds:.0f}s; last answer: {last}")
+        time.sleep(1)
+
+
 def publish(c: httpx.Client, rules: list[dict]) -> dict:
     """Publish and return read-your-writes headers, so the next quote sees this version on any replica."""
     r = c.post("/rulesets", json={"rules": rules})
@@ -156,7 +173,7 @@ def main() -> None:
     ap.add_argument("checks", nargs="*", default=list(CHECKS))
     args = ap.parse_args()
     with httpx.Client(base_url=args.url, timeout=30) as c:
-        c.get("/health").raise_for_status()
+        wait_healthy(c)
         results = [CHECKS[name](c) for name in args.checks]
     sys.exit(0 if all(results) else 1)
 
