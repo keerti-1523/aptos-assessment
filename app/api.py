@@ -1,12 +1,13 @@
 """HTTP layer: thin FastAPI wrapper around Service. No business logic lives here."""
 from __future__ import annotations
 
+import json
 import os
 import time
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Header, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel
 
 from .rules import RuleError
@@ -85,19 +86,25 @@ def publish(body: RuleSetIn):
     return service.publish(body.rules)
 
 
+def fast_json(body: dict, status_code: int = 200) -> Response:
+    """The engine's output is already plain JSON types; skip FastAPI's recursive jsonable_encoder,
+    which profiling showed costs ~20-30% of a quote request."""
+    return Response(json.dumps(body, separators=(",", ":")), status_code=status_code, media_type="application/json")
+
+
 @app.post("/quotes", status_code=201)
 def create_quote(body: QuoteIn, x_min_version: int | None = Header(None)):
-    return service.quote(body.lines, body.customer_id, min_version=x_min_version)
+    return fast_json(service.quote(body.lines, body.customer_id, min_version=x_min_version), 201)
 
 
 @app.get("/quotes/{quote_id}")
 def get_quote(quote_id: str):
-    return service.get_quote(quote_id)
+    return fast_json(service.get_quote(quote_id))
 
 
 @app.get("/quotes/{quote_id}/replay")
 def replay_quote(quote_id: str):
-    return service.replay_quote(quote_id)
+    return fast_json(service.replay_quote(quote_id))
 
 
 @app.post("/orders", status_code=201)

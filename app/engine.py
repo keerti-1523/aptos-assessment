@@ -159,6 +159,7 @@ class _Tables:
             self.stack.append([r for r in eligible if r.type in PER_UNIT and r.stackable
                                and r.target.matches(g.sku, g.category)])
         # combos: eligible groups per slot, and an admissible per-unit share of the max saving
+        self.components: dict = {}  # per-quote cache of solved combo components
         self.slot_groups: dict[str, list[list[int]]] = {}
         self.slot_sets: dict[str, list[set[int]]] = {}
         self.combo_share: dict[str, float] = {}
@@ -232,6 +233,7 @@ class _Component:
         self.slot_pos = [[[pos for pos, k in enumerate(self.keys) if (ci, si) in k[2]]
                           for si in range(len(tables.slot_groups[r.id]))] for ci, r in enumerate(combos)]
         self.memo: dict = {}
+        self.result = None  # (saving, apps, leftover, truncated), filled once per quote
 
     def choices(self, ci: int, counts: tuple, cap: int | None = None):
         """Feasible single applications of combo ci: (used counts per class, saving)."""
@@ -366,7 +368,13 @@ class _ItemSearch:
         self.components = []
         for comp_gis in sorted(comp_groups.values()):
             cs = [r for r in combos if any(gi in comp_gis for sl in tables.slot_groups[r.id] for gi in sl)]
-            self.components.append(_Component(tables, comp_gis, cs, leaf, budget))
+            # A component's answer depends only on its groups, its combos and its units' leaf
+            # values, so identical components across exclusivity choices are solved once per quote.
+            key = (tuple(comp_gis), tuple(r.id for r in cs), tuple(leaf[gi] for gi in comp_gis))
+            comp = tables.components.get(key)
+            if comp is None:
+                comp = tables.components[key] = _Component(tables, comp_gis, cs, leaf, budget)
+            self.components.append(comp)
         self.const = sum(len(tables.groups[gi].units) * leaf[gi] for gi in gis if gi not in touched)
         self.budget = budget
         self.truncated = False
@@ -374,13 +382,15 @@ class _ItemSearch:
     def solve(self):
         total, apps = self.const, []
         for comp in self.components:
-            try:
-                if self.budget.exhausted:
-                    raise _OutOfBudget
-                s, a, _ = comp.solve()
-            except _OutOfBudget:
-                self.truncated = True
-                s, a, _ = comp.greedy()
+            if comp.result is None:
+                try:
+                    if self.budget.exhausted:
+                        raise _OutOfBudget
+                    comp.result = comp.solve() + (False,)
+                except _OutOfBudget:
+                    comp.result = comp.greedy() + (True,)
+            s, a, _, truncated = comp.result
+            self.truncated |= truncated
             total += s
             apps.extend((comp, r, used, saving) for r, used, saving in a)
         return total, apps

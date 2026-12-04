@@ -132,6 +132,10 @@ class Service:
         self._set_active_version(row["version"])
         return row["version"]
 
+    def _load_ruleset(self, version: int) -> RuleSet:
+        with self.pool.connection() as conn:
+            return self.ruleset(conn, version)
+
     def ruleset(self, conn, version: int) -> RuleSet:
         """Compiled rule sets are immutable, so they are cached forever once loaded."""
         rs = self._rulesets.get(version)
@@ -174,20 +178,32 @@ class Service:
     def quote(self, lines: list[dict], customer_id: str | None, min_version: int | None = None) -> dict:
         """`min_version` is a read-your-writes token: a client that just published version v can
         ask for a quote at v or later, even from a process whose NOTIFY has not arrived yet."""
+        # Phase 1 (DB, usually skipped): version, compiled rules and customer context. The active
+        # version and compiled rule sets are cached, so this is normally pure memory.
+        version = self.active_version()
+        if min_version is not None and version < min_version:
+            self._refresh_active_version()
+            version = self.active_version()
+            if version < min_version:
+                raise NotFound(f"rule set version {min_version} is not published")
+        rs = self._rulesets.get(version)
+        cands = None
+        needs_ctx = False
+        if customer_id is not None:
+            cands = (rs or self._load_ruleset(version)).candidates(
+                [(l.get("sku"), l.get("category")) for l in lines if isinstance(l, dict)])
+            needs_ctx = any(r.nth_visit or r.limit_days for r in cands)
+        if rs is None or needs_ctx:
+            with self.pool.connection() as conn:
+                rs = self.ruleset(conn, version)
+                ctx = self.customer_ctx(conn, customer_id) if needs_ctx else CustomerCtx(customer_id)
+        else:
+            ctx = CustomerCtx(customer_id)
+        # Phase 2 (CPU only): price without holding a DB connection
+        result = price_cart(rs, lines, ctx)
+        # Phase 3 (DB): persist for audit and replay
+        qid = "Q-" + uuid.uuid4().hex[:16]
         with self.pool.connection() as conn:
-            version = self.active_version(conn)
-            if min_version is not None and version < min_version:
-                self._refresh_active_version(conn)
-                version = self.active_version(conn)
-                if version < min_version:
-                    raise NotFound(f"rule set version {min_version} is not published")
-            rs = self.ruleset(conn, version)
-            # customer context only when a candidate rule depends on the customer
-            cands = rs.candidates([(l.get("sku"), l.get("category")) for l in lines if isinstance(l, dict)])
-            needs_ctx = customer_id is not None and any(r.nth_visit or r.limit_days for r in cands)
-            ctx = self.customer_ctx(conn, customer_id) if needs_ctx else CustomerCtx(customer_id)
-            result = price_cart(rs, lines, ctx)
-            qid = "Q-" + uuid.uuid4().hex[:16]
             conn.execute(
                 "INSERT INTO quotes (id, version, customer_id, lines, customer_ctx, total, result) "
                 "VALUES (%s, %s, %s, %s, %s, %s, %s)",
