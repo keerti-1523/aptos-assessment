@@ -8,7 +8,9 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import os
 import threading
+import time
 import uuid
 from pathlib import Path
 
@@ -23,6 +25,8 @@ from .rules import RuleSet, compile_ruleset
 log = logging.getLogger(__name__)
 VERSION_CHANNEL = "rule_version_published"
 POLL_SECONDS = 1.0
+QUOTE_SYNC_COMMIT = os.environ.get("QUOTE_COMMIT", "sync") != "async"
+timings = threading.local()  # per-request engine/DB time, exposed as a Server-Timing header
 
 CLAIM_HOLD_MINUTES = 15
 SCHEMA = (Path(__file__).parent / "schema.sql").read_text()
@@ -208,14 +212,22 @@ class Service:
         else:
             ctx = CustomerCtx(customer_id)
         # Phase 2 (CPU only): price without holding a DB connection
+        t0 = time.perf_counter()
         result = price_cart(rs, lines, ctx)
+        t1 = time.perf_counter()
         # Phase 3 (DB): persist for audit and replay
         qid = "Q-" + uuid.uuid4().hex[:16]
         with self.pool.connection() as conn:
+            if not QUOTE_SYNC_COMMIT:
+                # Quotes are read-only audit records: a DB crash may lose the last few hundred ms
+                # of them (the client re-quotes). Orders and claims always commit durably.
+                conn.execute("SET LOCAL synchronous_commit TO off")
             conn.execute(
                 "INSERT INTO quotes (id, version, customer_id, lines, customer_ctx, total, result) "
                 "VALUES (%s, %s, %s, %s, %s, %s, %s)",
                 (qid, version, customer_id, Jsonb(lines), Jsonb(self.ctx_json(ctx)), result["total"], Jsonb(result)))
+        t2 = time.perf_counter()
+        timings.engine_ms, timings.db_ms = (t1 - t0) * 1000, (t2 - t1) * 1000
         return {"quote_id": qid, "customer_id": customer_id, **result}
 
     def get_quote(self, quote_id: str) -> dict:

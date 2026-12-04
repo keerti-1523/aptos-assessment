@@ -17,6 +17,7 @@ services:
       DATABASE_URL: postgresql://postgres:postgres@db:5432/promo
       REPLICA_ID: api1
       WEB_CONCURRENCY: ${WEB_CONCURRENCY:-2}
+      QUOTE_COMMIT: ${QUOTE_COMMIT:-sync}
     depends_on:
       db:
         condition: service_healthy
@@ -27,6 +28,7 @@ services:
       DATABASE_URL: postgresql://postgres:postgres@db:5432/promo
       REPLICA_ID: api2
       WEB_CONCURRENCY: ${WEB_CONCURRENCY:-2}
+      QUOTE_COMMIT: ${QUOTE_COMMIT:-sync}
 
   lb:
     image: nginx:1.27-alpine

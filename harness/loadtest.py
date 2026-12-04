@@ -26,11 +26,11 @@ from harness.check import wait_healthy
 
 
 def run_client(url: str, rps: float, duration: float, concurrency: int, headers: dict,
-               seed: int, start_at: float) -> list[tuple[float | None, int, bool | None]]:
+               seed: int, start_at: float) -> list[tuple]:
     """One client process: dispatch at `rps` for `duration` seconds into a worker-thread pool."""
     carts = list(datagen.carts(seed=seed, count=max(200, int(rps * duration) + 10)))
     work: queue.Queue = queue.Queue()
-    results: list[tuple[float | None, int, bool | None]] = []
+    results: list[tuple] = []
     lock = threading.Lock()
 
     def worker() -> None:
@@ -44,11 +44,12 @@ def run_client(url: str, rps: float, duration: float, concurrency: int, headers:
                     r = client.post("/quotes", json={"lines": item}, headers=headers)
                     dt = (time.perf_counter() - t0) * 1000
                     trunc = r.json()["trace"]["search"]["truncated"] if r.status_code == 201 else None
+                    st = dict(part.strip().split(";dur=") for part in r.headers.get("server-timing", "").split(",") if ";dur=" in part)
                     with lock:
-                        results.append((dt, r.status_code, trunc))
+                        results.append((dt, r.status_code, trunc, float(st.get("engine", "nan")), float(st.get("db", "nan"))))
                 except Exception:
                     with lock:
-                        results.append((None, 0, None))
+                        results.append((None, 0, None, float("nan"), float("nan")))
 
     threads = [threading.Thread(target=worker, daemon=True) for _ in range(concurrency)]
     for t in threads:
@@ -100,9 +101,15 @@ def main() -> None:
     results = [r for rs in per_proc for r in rs]
     dispatched = len(results)
 
-    ok = sorted(dt for dt, status, _ in results if status == 201 and dt is not None)
-    failed = sum(1 for _, status, _ in results if status != 201)
-    truncated = sum(1 for _, status, tr in results if status == 201 and tr)
+    ok = sorted(r[0] for r in results if r[1] == 201 and r[0] is not None)
+    failed = sum(1 for r in results if r[1] != 201)
+    truncated = sum(1 for r in results if r[1] == 201 and r[2])
+
+    def pct(vals, q):
+        vals = sorted(v for v in vals if v == v)
+        return vals[min(len(vals) - 1, int(len(vals) * q))] if vals else float("nan")
+    eng = [r[3] for r in results if r[1] == 201]
+    db = [r[4] for r in results if r[1] == 201]
     if not ok:
         print("FAIL load: no successful responses")
         sys.exit(1)
@@ -111,6 +118,8 @@ def main() -> None:
           f"{args.rps:.0f}) from {args.procs} client processes; {failed} failed, "
           f"{truncated}/{len(ok)} search-truncated")
     print(f"latency(ms): p50 {p50:.1f}  p95 {p95:.1f}  max {mx:.1f}")
+    print(f"server-side (ms): engine p50 {pct(eng, .5):.1f} p95 {pct(eng, .95):.1f} | "
+          f"db insert p50 {pct(db, .5):.1f} p95 {pct(db, .95):.1f}  (the rest is queueing + network)")
     passed = p95 < 50 and failed == 0
     print(f"{'PASS' if passed else 'FAIL'} p95 under 50 ms at {args.rps:.0f} req/s "
           f"(30-line carts, {args.rules} rules)")

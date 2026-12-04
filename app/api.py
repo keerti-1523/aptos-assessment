@@ -11,7 +11,7 @@ from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel
 
 from .rules import RuleError
-from .service import Conflict, NotFound, Service
+from .service import Conflict, NotFound, Service, timings
 
 service: Service | None = None
 
@@ -94,7 +94,9 @@ def fast_json(body: dict, status_code: int = 200) -> Response:
 
 @app.post("/quotes", status_code=201)
 def create_quote(body: QuoteIn, x_min_version: int | None = Header(None)):
-    return fast_json(service.quote(body.lines, body.customer_id, min_version=x_min_version), 201)
+    resp = fast_json(service.quote(body.lines, body.customer_id, min_version=x_min_version), 201)
+    resp.headers["Server-Timing"] = f"engine;dur={timings.engine_ms:.2f}, db;dur={timings.db_ms:.2f}"
+    return resp
 
 
 @app.get("/quotes/{quote_id}")
