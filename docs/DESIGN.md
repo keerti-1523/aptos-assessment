@@ -11,7 +11,7 @@
 
 - One currency. Percentages are in basis points. Per-unit percentage savings round half-up, which is the only rounding step.
 - **Spend thresholds are checked against the gross (pre-promotion) subtotal.** This keeps the item search and order discount separable (§4); a deeper item discount never costs a threshold reward.
-- An exclusivity group allows at most one of its rules anywhere in the cart. Stackable rules use no units and apply after non-stackable rules, on the reduced price.
+- An exclusivity group allows at most one of its rules anywhere in the cart. Stackable rules use no units and apply after non-stackable rules, on the reduced price; units inside a BXGY/bundle get no stackable discount.
 - A visit is a confirmed order. A "Nth visit" rule applies when this order would be exactly the Nth in the calendar month (UTC).
 - The 30-day limit is a rolling window keyed by `promo_id`, which stays the same across versions. All time logic uses Postgres `now()`.
 
@@ -30,9 +30,9 @@ flowchart LR
   PG -. NOTIFY + 1s poll .-> IDX
 ```
 
-`price(cart, customer_ctx, ruleset)` is pure: no I/O, clock or randomness, so it is deterministic and replayable by construction. The API around it reads customer context (one indexed read, only if a candidate rule needs it) and inserts the quote after pricing. Both round-trips count toward the p95.
+`price(cart, customer_ctx, ruleset)` is pure (no I/O, clock or randomness), so it is deterministic and replayable by construction. The API reads customer context only if a candidate rule needs it, and inserts the quote after pricing; both count toward the p95.
 
-**Rule (JSON):** `{"id":"Y","promo_id":"Y","type":"percent_off","target":{"category":"shirts"},"value_bp":4000,"priority":10,"group":null,"stackable":false,"conditions":{"nth_visit":null},"limit_days":30}`. The types are `percent_off`, `amount_off`, `buy_x_get_y` (cheapest qualifying unit free), `bundle_price` and `spend_threshold`. Nth-visit and 30-day limits are conditions that can attach to any rule.
+**Rule (JSON):** `{"id":"Y","type":"percent_off","target":{"category":"shirts"},"value_bp":4000,"priority":10,"group":"g1","stackable":false,"nth_visit":3,"limit_days":30}`. Types: `percent_off`, `amount_off`, `buy_x_get_y` (free units must be the cheapest), `bundle_price`, `spend_threshold`; `nth_visit`/`limit_days` attach to any rule.
 
 | Table | Purpose / consistency |
 |---|---|
@@ -45,13 +45,13 @@ flowchart LR
 ## 4. Pricing algorithm
 
 1. The index returns candidate rules; those failing conditions are rejected with a trace reason.
-2. Exclusivity groups: enumerate one choice per group, best bound first, pruning branches that cannot beat the current best.
-3. **Item search.** Identical units (same SKU and price) are interchangeable, so the state is a vector of remaining unit counts. Per-unit rules are independent once combos are fixed, so only combos (BXGY, bundles) are searched: **DP memoised on (combo index, remaining counts) with branch-and-bound pruning.** Each unit is scored at its *final* price, after its best per-unit rule and any stackable rules. The objective stays additive per unit and therefore exact.
+2. **Clusters.** Cart units linked by a combo or an exclusivity group form a cluster. Clusters share no decision, so each is solved alone and the results add. Inside a cluster, exclusivity choices are a depth-first branch-and-bound, best bound first, with an admissible bound: each unit credited max(best per-unit saving, a combo's max saving ÷ its size). A group that holds an order-level rule is decided at the top level (which order rule, or its item rules join the cluster search).
+3. **Item search.** Identical units (same SKU, price) are interchangeable, and groups with the same price, value and combo eligibility merge into one class, so the state is a vector of remaining counts per class. Per-unit rules are independent once combos are fixed, so only combos (BXGY, bundles) are searched: **DP memoised on (combo index, remaining counts)**, solved per connected component. Each left-over unit is scored at its *final* price, after its best per-unit rule and any stackable rules, so the objective stays additive per unit and exact.
 4. Order-level rules apply after the item search, as the best rule that qualifies on the gross subtotal. Because qualification does not depend on step 3, combining steps 3 and 4 gives the global optimum.
-5. **Ties:** the lowest total wins, then the applied-rule list sorted by (priority desc, id asc) that comes first lexicographically. Iteration order is always canonical, so traces are byte-identical across runs. Count vectors map back to unit IDs (`shirt#1`) lowest-index first.
+5. **Ties:** the lowest total wins. At every decision a tie goes to canonical order (higher priority, then lower id; applying a combo before skipping it; the lower selection index). Iteration order is always canonical, so traces are byte-identical across runs. Count vectors map back to unit IDs (`shirt#1`) lowest-index first.
 6. **Spread:** combo and order discounts are split by largest remainder, with ties going to the last line (1000 → 333/333/334). A return refunds the line's net paid amount (1000 − 334 = 666).
 
-**Cost:** memo states ≤ Π(count+1) over the SKU groups that combos touch. A budget of 50k nodes or 25 ms guards against adversarial carts. If the budget runs out, the engine returns the best result found so far with `search_truncated: true` and records a metric, so a cut-off answer is never presented as optimal.
+**Cost:** memo states ≤ Π(count+1) over the classes of one component. A budget of 20k work units guards adversarial carts. It is counted in nodes, **not milliseconds**, so even a cut-off result is reproducible on any machine (a time limit broke the determinism check in testing). When it runs out, a capped greedy finishes and the trace says `truncated: true`, so a cut-off answer is never presented as optimal.
 
 ## 5. Consistency
 
@@ -63,10 +63,11 @@ flowchart LR
 
 | Failure | Handling |
 |---|---|
-| Same customer, two branches, same second | The upsert lets one win. The other order is repriced without the offer, with the reason in the trace |
-| Order abandoned | The claim expires and can be reclaimed lazily |
+| Same customer, two branches, same second | One upsert wins; the other order is repriced without the offer, reason in trace |
+| Order abandoned | Cancel releases the claim; otherwise it expires and is reclaimed lazily |
 | Crash mid-redeem / before response | One transaction rolls back. A retry with the same `Idempotency-Key` returns the original order |
 | Missed NOTIFY | The 1 s poll catches it. A quote never mixes versions |
+| Adversarial cart | Deterministic node budget, greedy finish, `truncated` in the trace |
 | Invalid rules published | The whole version is rejected and the active version is unchanged |
 | DB down | Quotes and redeems return 503. A quote that cannot be stored is never returned |
 
@@ -76,4 +77,4 @@ A data generator (carts plus 500 rules), a load script and an invariant checker;
 
 ## 8. Left out on purpose
 
-Auth, a rules UI, tax, multi-currency, quote expiry, Level 3 (draft simulation, a property-testing framework), linearizable version switching, and concurrency on Nth-visit counting (two simultaneous orders could both count as the Nth). **Remaining risk:** Python search speed on adversarial carts, mitigated by the index, count vectors and the budget, and measured by the load script.
+Auth, rules UI, tax, multi-currency, quote expiry, Level 3, linearizable version switching, and concurrent Nth-visit counting (two simultaneous orders could both count as the Nth). **Remaining risk:** very dense catalogues (every cart SKU linked by category-wide combos) hit the budget, so their price is good but not proven optimal; a realistic catalogue truncates about 5% of 30-line carts.

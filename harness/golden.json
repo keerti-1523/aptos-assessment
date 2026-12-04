@@ -1,0 +1,1640 @@
+[
+ {
+  "name": "pdf_greedy_is_wrong",
+  "rules": [
+   {
+    "id": "X",
+    "type": "buy_x_get_y",
+    "buy": {
+     "target": {
+      "category": "shirts"
+     },
+     "qty": 2
+    },
+    "get": {
+     "target": {
+      "category": "caps"
+     },
+     "qty": 1
+    }
+   },
+   {
+    "id": "Y",
+    "type": "percent_off",
+    "target": {
+     "category": "shirts"
+    },
+    "value_bp": 4000
+   }
+  ],
+  "lines": [
+   {
+    "line_id": "shirt",
+    "sku": "SH1",
+    "category": "shirts",
+    "unit_price": 2000,
+    "qty": 2
+   },
+   {
+    "line_id": "cap",
+    "sku": "CP1",
+    "category": "caps",
+    "unit_price": 1000,
+    "qty": 1
+   }
+  ],
+  "expected_total": 3400,
+  "greedy_wrong": true,
+  "customer": null,
+  "note": "Y on both shirts; greedy takes X first and pays 4000"
+ },
+ {
+  "name": "pdf_exclusivity_group",
+  "rules": [
+   {
+    "id": "P",
+    "type": "percent_off",
+    "target": {
+     "category": "shirts"
+    },
+    "value_bp": 1000,
+    "group": "g"
+   },
+   {
+    "id": "Q",
+    "type": "percent_off",
+    "target": {
+     "category": "shirts"
+    },
+    "value_bp": 1500,
+    "group": "g"
+   }
+  ],
+  "lines": [
+   {
+    "line_id": "shirt",
+    "sku": "SH1",
+    "category": "shirts",
+    "unit_price": 2000,
+    "qty": 2
+   }
+  ],
+  "expected_total": 3400,
+  "greedy_wrong": false,
+  "customer": null,
+  "note": "Q 15% wins"
+ },
+ {
+  "name": "pdf_tie_break",
+  "rules": [
+   {
+    "id": "B",
+    "type": "amount_off",
+    "target": {
+     "sku": "SH1"
+    },
+    "amount": 500,
+    "priority": 1
+   },
+   {
+    "id": "A",
+    "type": "amount_off",
+    "target": {
+     "sku": "SH1"
+    },
+    "amount": 500,
+    "priority": 5
+   },
+   {
+    "id": "C",
+    "type": "amount_off",
+    "target": {
+     "sku": "SH1"
+    },
+    "amount": 500,
+    "priority": 5
+   }
+  ],
+  "lines": [
+   {
+    "line_id": "shirt",
+    "sku": "SH1",
+    "category": "shirts",
+    "unit_price": 2000,
+    "qty": 1
+   }
+  ],
+  "expected_total": 1500,
+  "greedy_wrong": false,
+  "customer": null,
+  "note": "A: priority 5, then lower id"
+ },
+ {
+  "name": "pdf_exact_spread",
+  "rules": [
+   {
+    "id": "T",
+    "type": "spend_threshold",
+    "threshold": 3000,
+    "amount": 1000
+   }
+  ],
+  "lines": [
+   {
+    "line_id": "l1",
+    "sku": "a",
+    "category": "x",
+    "unit_price": 1000,
+    "qty": 1
+   },
+   {
+    "line_id": "l2",
+    "sku": "b",
+    "category": "x",
+    "unit_price": 1000,
+    "qty": 1
+   },
+   {
+    "line_id": "l3",
+    "sku": "c",
+    "category": "x",
+    "unit_price": 1000,
+    "qty": 1
+   }
+  ],
+  "expected_total": 2000,
+  "greedy_wrong": false,
+  "customer": null,
+  "note": "333/333/334"
+ },
+ {
+  "name": "gw_bundle_vs_per_unit",
+  "rules": [
+   {
+    "id": "BUN",
+    "type": "bundle_price",
+    "items": [
+     {
+      "target": {
+       "sku": "SH1"
+      },
+      "qty": 1
+     },
+     {
+      "target": {
+       "sku": "CP1"
+      },
+      "qty": 1
+     }
+    ],
+    "price": 2500
+   },
+   {
+    "id": "C20",
+    "type": "percent_off",
+    "target": {
+     "category": "caps"
+    },
+    "value_bp": 2000
+   },
+   {
+    "id": "S20",
+    "type": "percent_off",
+    "target": {
+     "category": "shirts"
+    },
+    "value_bp": 2000
+   }
+  ],
+  "lines": [
+   {
+    "line_id": "shirt",
+    "sku": "SH1",
+    "category": "shirts",
+    "unit_price": 2000,
+    "qty": 1
+   },
+   {
+    "line_id": "cap",
+    "sku": "CP1",
+    "category": "caps",
+    "unit_price": 1000,
+    "qty": 1
+   }
+  ],
+  "expected_total": 2400,
+  "greedy_wrong": true,
+  "customer": null,
+  "note": "per-unit 400+200 beats bundle 500"
+ },
+ {
+  "name": "gw_b2g1_vs_pct",
+  "rules": [
+   {
+    "id": "B2G1",
+    "type": "buy_x_get_y",
+    "buy": {
+     "target": {
+      "category": "shirts"
+     },
+     "qty": 2
+    },
+    "get": {
+     "target": {
+      "category": "shirts"
+     },
+     "qty": 1
+    }
+   },
+   {
+    "id": "Y",
+    "type": "percent_off",
+    "target": {
+     "category": "shirts"
+    },
+    "value_bp": 4000
+   }
+  ],
+  "lines": [
+   {
+    "line_id": "shirt",
+    "sku": "SH1",
+    "category": "shirts",
+    "unit_price": 2000,
+    "qty": 3
+   }
+  ],
+  "expected_total": 3600,
+  "greedy_wrong": true,
+  "customer": null,
+  "note": "40% x3 = 2400 beats one free shirt 2000"
+ },
+ {
+  "name": "gw_nested_bundles",
+  "rules": [
+   {
+    "id": "BIG",
+    "type": "bundle_price",
+    "items": [
+     {
+      "target": {
+       "sku": "A"
+      },
+      "qty": 1
+     },
+     {
+      "target": {
+       "sku": "B"
+      },
+      "qty": 1
+     },
+     {
+      "target": {
+       "sku": "C"
+      },
+      "qty": 1
+     }
+    ],
+    "price": 6000
+   },
+   {
+    "id": "AB",
+    "type": "bundle_price",
+    "items": [
+     {
+      "target": {
+       "sku": "A"
+      },
+      "qty": 1
+     },
+     {
+      "target": {
+       "sku": "B"
+      },
+      "qty": 1
+     }
+    ],
+    "price": 3000
+   },
+   {
+    "id": "C20",
+    "type": "percent_off",
+    "target": {
+     "sku": "C"
+    },
+    "value_bp": 2000
+   }
+  ],
+  "lines": [
+   {
+    "line_id": "a",
+    "sku": "A",
+    "category": "t",
+    "unit_price": 2000,
+    "qty": 1
+   },
+   {
+    "line_id": "b",
+    "sku": "B",
+    "category": "t",
+    "unit_price": 2000,
+    "qty": 1
+   },
+   {
+    "line_id": "c",
+    "sku": "C",
+    "category": "u",
+    "unit_price": 3500,
+    "qty": 1
+   }
+  ],
+  "expected_total": 5800,
+  "greedy_wrong": true,
+  "customer": null,
+  "note": "AB (1000) + 20% C (700) beats BIG (1500)"
+ },
+ {
+  "name": "gw_bxgy_blocking",
+  "rules": [
+   {
+    "id": "B1G1",
+    "type": "buy_x_get_y",
+    "buy": {
+     "target": {
+      "category": "t"
+     },
+     "qty": 1
+    },
+    "get": {
+     "target": {
+      "category": "t"
+     },
+     "qty": 1
+    }
+   },
+   {
+    "id": "A15",
+    "type": "amount_off",
+    "target": {
+     "sku": "A"
+    },
+    "amount": 1500
+   }
+  ],
+  "lines": [
+   {
+    "line_id": "a",
+    "sku": "A",
+    "category": "t",
+    "unit_price": 3000,
+    "qty": 1
+   },
+   {
+    "line_id": "b",
+    "sku": "B",
+    "category": "t",
+    "unit_price": 2600,
+    "qty": 1
+   },
+   {
+    "line_id": "c",
+    "sku": "C",
+    "category": "t",
+    "unit_price": 2500,
+    "qty": 1
+   }
+  ],
+  "expected_total": 4100,
+  "greedy_wrong": true,
+  "customer": null,
+  "note": "B1G1 on (B, C) frees 2500 and A keeps 1500 off; greedy frees B with A and loses A's discount"
+ },
+ {
+  "name": "gw_exclusive_combo_vs_pct",
+  "rules": [
+   {
+    "id": "B2G1",
+    "type": "buy_x_get_y",
+    "buy": {
+     "target": {
+      "category": "shirts"
+     },
+     "qty": 2
+    },
+    "get": {
+     "target": {
+      "category": "shirts"
+     },
+     "qty": 1
+    },
+    "group": "g"
+   },
+   {
+    "id": "P35",
+    "type": "percent_off",
+    "target": {
+     "category": "shirts"
+    },
+    "value_bp": 3500,
+    "group": "g"
+   }
+  ],
+  "lines": [
+   {
+    "line_id": "shirt",
+    "sku": "SH1",
+    "category": "shirts",
+    "unit_price": 2000,
+    "qty": 3
+   }
+  ],
+  "expected_total": 3900,
+  "greedy_wrong": true,
+  "customer": null,
+  "note": "35% x3 = 2100 beats B2G1 2000"
+ },
+ {
+  "name": "gw_stackable_vs_combo",
+  "rules": [
+   {
+    "id": "CB1G1",
+    "type": "buy_x_get_y",
+    "buy": {
+     "target": {
+      "category": "caps"
+     },
+     "qty": 1
+    },
+    "get": {
+     "target": {
+      "category": "caps"
+     },
+     "qty": 1
+    }
+   },
+   {
+    "id": "C50",
+    "type": "percent_off",
+    "target": {
+     "category": "caps"
+    },
+    "value_bp": 5000
+   },
+   {
+    "id": "CS10",
+    "type": "percent_off",
+    "target": {
+     "category": "caps"
+    },
+    "value_bp": 1000,
+    "stackable": true
+   }
+  ],
+  "lines": [
+   {
+    "line_id": "cap",
+    "sku": "CP1",
+    "category": "caps",
+    "unit_price": 1000,
+    "qty": 2
+   }
+  ],
+  "expected_total": 900,
+  "greedy_wrong": true,
+  "customer": null,
+  "note": "(500 + 50) x 2 = 1100 beats one free cap 1000"
+ },
+ {
+  "name": "gw_x_with_third_shirt",
+  "rules": [
+   {
+    "id": "X",
+    "type": "buy_x_get_y",
+    "buy": {
+     "target": {
+      "category": "shirts"
+     },
+     "qty": 2
+    },
+    "get": {
+     "target": {
+      "category": "caps"
+     },
+     "qty": 1
+    }
+   },
+   {
+    "id": "Y",
+    "type": "percent_off",
+    "target": {
+     "category": "shirts"
+    },
+    "value_bp": 4000
+   }
+  ],
+  "lines": [
+   {
+    "line_id": "shirt",
+    "sku": "SH1",
+    "category": "shirts",
+    "unit_price": 2000,
+    "qty": 3
+   },
+   {
+    "line_id": "cap",
+    "sku": "CP1",
+    "category": "caps",
+    "unit_price": 1000,
+    "qty": 1
+   }
+  ],
+  "expected_total": 4600,
+  "greedy_wrong": true,
+  "customer": null,
+  "note": "Y x3 = 2400 beats X 1000 + Y 800"
+ },
+ {
+  "name": "gw_sock_bundle",
+  "rules": [
+   {
+    "id": "SOCK2",
+    "type": "bundle_price",
+    "items": [
+     {
+      "target": {
+       "sku": "SK1"
+      },
+      "qty": 2
+     }
+    ],
+    "price": 600
+   },
+   {
+    "id": "SK250",
+    "type": "amount_off",
+    "target": {
+     "sku": "SK1"
+    },
+    "amount": 250
+   }
+  ],
+  "lines": [
+   {
+    "line_id": "socks",
+    "sku": "SK1",
+    "category": "socks",
+    "unit_price": 500,
+    "qty": 2
+   }
+  ],
+  "expected_total": 500,
+  "greedy_wrong": true,
+  "customer": null,
+  "note": "250 x2 beats bundle saving 400"
+ },
+ {
+  "name": "bxgy_cheapest_free",
+  "rules": [
+   {
+    "id": "B1G1",
+    "type": "buy_x_get_y",
+    "buy": {
+     "target": {
+      "category": "t"
+     },
+     "qty": 1
+    },
+    "get": {
+     "target": {
+      "category": "t"
+     },
+     "qty": 1
+    }
+   }
+  ],
+  "lines": [
+   {
+    "line_id": "a",
+    "sku": "A",
+    "category": "t",
+    "unit_price": 3000,
+    "qty": 1
+   },
+   {
+    "line_id": "b",
+    "sku": "B",
+    "category": "t",
+    "unit_price": 1000,
+    "qty": 1
+   }
+  ],
+  "expected_total": 3000,
+  "greedy_wrong": false,
+  "customer": null,
+  "note": ""
+ },
+ {
+  "name": "bundle_basic",
+  "rules": [
+   {
+    "id": "BUN",
+    "type": "bundle_price",
+    "items": [
+     {
+      "target": {
+       "sku": "SH1"
+      },
+      "qty": 1
+     },
+     {
+      "target": {
+       "sku": "CP1"
+      },
+      "qty": 1
+     }
+    ],
+    "price": 2500
+   }
+  ],
+  "lines": [
+   {
+    "line_id": "shirt",
+    "sku": "SH1",
+    "category": "shirts",
+    "unit_price": 2000,
+    "qty": 1
+   },
+   {
+    "line_id": "cap",
+    "sku": "CP1",
+    "category": "caps",
+    "unit_price": 1000,
+    "qty": 1
+   }
+  ],
+  "expected_total": 2500,
+  "greedy_wrong": false,
+  "customer": null,
+  "note": ""
+ },
+ {
+  "name": "stackable_after_non_stackable",
+  "rules": [
+   {
+    "id": "Y",
+    "type": "percent_off",
+    "target": {
+     "category": "shirts"
+    },
+    "value_bp": 4000
+   },
+   {
+    "id": "S10",
+    "type": "percent_off",
+    "target": {
+     "category": "shirts"
+    },
+    "value_bp": 1000,
+    "stackable": true
+   }
+  ],
+  "lines": [
+   {
+    "line_id": "shirt",
+    "sku": "SH1",
+    "category": "shirts",
+    "unit_price": 2000,
+    "qty": 2
+   }
+  ],
+  "expected_total": 2160,
+  "greedy_wrong": false,
+  "customer": null,
+  "note": ""
+ },
+ {
+  "name": "threshold_on_gross",
+  "rules": [
+   {
+    "id": "Y",
+    "type": "percent_off",
+    "target": {
+     "category": "shirts"
+    },
+    "value_bp": 4000
+   },
+   {
+    "id": "T",
+    "type": "spend_threshold",
+    "threshold": 5000,
+    "value_bp": 1000
+   }
+  ],
+  "lines": [
+   {
+    "line_id": "shirt",
+    "sku": "SH1",
+    "category": "shirts",
+    "unit_price": 2000,
+    "qty": 2
+   },
+   {
+    "line_id": "cap",
+    "sku": "CP1",
+    "category": "caps",
+    "unit_price": 1000,
+    "qty": 1
+   }
+  ],
+  "expected_total": 3060,
+  "greedy_wrong": false,
+  "customer": null,
+  "note": "gross 5000 qualifies; 10% of 3400"
+ },
+ {
+  "name": "amount_capped_at_price",
+  "rules": [
+   {
+    "id": "BIG",
+    "type": "amount_off",
+    "target": {
+     "sku": "CP1"
+    },
+    "amount": 1500
+   }
+  ],
+  "lines": [
+   {
+    "line_id": "cap",
+    "sku": "CP1",
+    "category": "caps",
+    "unit_price": 1000,
+    "qty": 1
+   }
+  ],
+  "expected_total": 0,
+  "greedy_wrong": false,
+  "customer": null,
+  "note": ""
+ },
+ {
+  "name": "percent_rounds_half_up",
+  "rules": [
+   {
+    "id": "P15",
+    "type": "percent_off",
+    "target": {
+     "sku": "Z"
+    },
+    "value_bp": 1500
+   }
+  ],
+  "lines": [
+   {
+    "line_id": "z",
+    "sku": "Z",
+    "category": "z",
+    "unit_price": 1999,
+    "qty": 1
+   }
+  ],
+  "expected_total": 1699,
+  "greedy_wrong": false,
+  "customer": null,
+  "note": "299.85 -> 300"
+ },
+ {
+  "name": "no_rules",
+  "rules": [],
+  "lines": [
+   {
+    "line_id": "shirt",
+    "sku": "SH1",
+    "category": "shirts",
+    "unit_price": 2000,
+    "qty": 2
+   }
+  ],
+  "expected_total": 4000,
+  "greedy_wrong": false,
+  "customer": null,
+  "note": ""
+ },
+ {
+  "name": "nth_visit_hit",
+  "rules": [
+   {
+    "id": "N3",
+    "type": "amount_off",
+    "target": {
+     "sku": "CP1"
+    },
+    "amount": 300,
+    "nth_visit": 3
+   }
+  ],
+  "lines": [
+   {
+    "line_id": "cap",
+    "sku": "CP1",
+    "category": "caps",
+    "unit_price": 1000,
+    "qty": 1
+   }
+  ],
+  "expected_total": 700,
+  "greedy_wrong": false,
+  "customer": {
+   "customer_id": "c1",
+   "visits_this_month": 2,
+   "blocked_promos": []
+  },
+  "note": ""
+ },
+ {
+  "name": "nth_visit_miss",
+  "rules": [
+   {
+    "id": "N3",
+    "type": "amount_off",
+    "target": {
+     "sku": "CP1"
+    },
+    "amount": 300,
+    "nth_visit": 3
+   }
+  ],
+  "lines": [
+   {
+    "line_id": "cap",
+    "sku": "CP1",
+    "category": "caps",
+    "unit_price": 1000,
+    "qty": 1
+   }
+  ],
+  "expected_total": 1000,
+  "greedy_wrong": false,
+  "customer": {
+   "customer_id": "c1",
+   "visits_this_month": 0,
+   "blocked_promos": []
+  },
+  "note": ""
+ },
+ {
+  "name": "limit_with_customer",
+  "rules": [
+   {
+    "id": "ONCE",
+    "type": "amount_off",
+    "target": {
+     "sku": "CP1"
+    },
+    "amount": 500,
+    "limit_days": 30
+   }
+  ],
+  "lines": [
+   {
+    "line_id": "cap",
+    "sku": "CP1",
+    "category": "caps",
+    "unit_price": 1000,
+    "qty": 1
+   }
+  ],
+  "expected_total": 500,
+  "greedy_wrong": false,
+  "customer": {
+   "customer_id": "c1",
+   "visits_this_month": 0,
+   "blocked_promos": []
+  },
+  "note": ""
+ },
+ {
+  "name": "limit_anonymous",
+  "rules": [
+   {
+    "id": "ONCE",
+    "type": "amount_off",
+    "target": {
+     "sku": "CP1"
+    },
+    "amount": 500,
+    "limit_days": 30
+   }
+  ],
+  "lines": [
+   {
+    "line_id": "cap",
+    "sku": "CP1",
+    "category": "caps",
+    "unit_price": 1000,
+    "qty": 1
+   }
+  ],
+  "expected_total": 1000,
+  "greedy_wrong": false,
+  "customer": null,
+  "note": ""
+ },
+ {
+  "name": "limit_already_used",
+  "rules": [
+   {
+    "id": "ONCE",
+    "type": "amount_off",
+    "target": {
+     "sku": "CP1"
+    },
+    "amount": 500,
+    "limit_days": 30
+   }
+  ],
+  "lines": [
+   {
+    "line_id": "cap",
+    "sku": "CP1",
+    "category": "caps",
+    "unit_price": 1000,
+    "qty": 1
+   }
+  ],
+  "expected_total": 1000,
+  "greedy_wrong": false,
+  "customer": {
+   "customer_id": "c1",
+   "visits_this_month": 0,
+   "blocked_promos": [
+    "ONCE"
+   ]
+  },
+  "note": ""
+ },
+ {
+  "name": "threshold_below",
+  "rules": [
+   {
+    "id": "T",
+    "type": "spend_threshold",
+    "threshold": 5000,
+    "amount": 1000
+   }
+  ],
+  "lines": [
+   {
+    "line_id": "cap",
+    "sku": "CP1",
+    "category": "caps",
+    "unit_price": 1000,
+    "qty": 1
+   }
+  ],
+  "expected_total": 1000,
+  "greedy_wrong": false,
+  "customer": null,
+  "note": ""
+ },
+ {
+  "name": "two_thresholds_best_wins",
+  "rules": [
+   {
+    "id": "T1",
+    "type": "spend_threshold",
+    "threshold": 2000,
+    "amount": 300
+   },
+   {
+    "id": "T2",
+    "type": "spend_threshold",
+    "threshold": 4000,
+    "value_bp": 1000
+   }
+  ],
+  "lines": [
+   {
+    "line_id": "shirt",
+    "sku": "SH1",
+    "category": "shirts",
+    "unit_price": 2000,
+    "qty": 2
+   },
+   {
+    "line_id": "cap",
+    "sku": "CP1",
+    "category": "caps",
+    "unit_price": 1000,
+    "qty": 1
+   }
+  ],
+  "expected_total": 4500,
+  "greedy_wrong": false,
+  "customer": null,
+  "note": ""
+ },
+ {
+  "name": "threshold_tie",
+  "rules": [
+   {
+    "id": "T1",
+    "type": "spend_threshold",
+    "threshold": 3000,
+    "value_bp": 1000
+   },
+   {
+    "id": "T2",
+    "type": "spend_threshold",
+    "threshold": 3000,
+    "amount": 400
+   }
+  ],
+  "lines": [
+   {
+    "line_id": "shirt",
+    "sku": "SH1",
+    "category": "shirts",
+    "unit_price": 2000,
+    "qty": 2
+   }
+  ],
+  "expected_total": 3600,
+  "greedy_wrong": false,
+  "customer": null,
+  "note": ""
+ },
+ {
+  "name": "group_item_beats_order",
+  "rules": [
+   {
+    "id": "T",
+    "type": "spend_threshold",
+    "threshold": 3000,
+    "amount": 1000,
+    "group": "g"
+   },
+   {
+    "id": "Y",
+    "type": "percent_off",
+    "target": {
+     "category": "shirts"
+    },
+    "value_bp": 4000,
+    "group": "g"
+   }
+  ],
+  "lines": [
+   {
+    "line_id": "shirt",
+    "sku": "SH1",
+    "category": "shirts",
+    "unit_price": 2000,
+    "qty": 2
+   }
+  ],
+  "expected_total": 2400,
+  "greedy_wrong": false,
+  "customer": null,
+  "note": ""
+ },
+ {
+  "name": "group_order_beats_item",
+  "rules": [
+   {
+    "id": "T",
+    "type": "spend_threshold",
+    "threshold": 3000,
+    "amount": 2000,
+    "group": "g"
+   },
+   {
+    "id": "Y",
+    "type": "percent_off",
+    "target": {
+     "category": "shirts"
+    },
+    "value_bp": 4000,
+    "group": "g"
+   }
+  ],
+  "lines": [
+   {
+    "line_id": "shirt",
+    "sku": "SH1",
+    "category": "shirts",
+    "unit_price": 2000,
+    "qty": 2
+   }
+  ],
+  "expected_total": 2000,
+  "greedy_wrong": true,
+  "customer": null,
+  "note": "greedy grabs Y (800/unit) and locks the group"
+ },
+ {
+  "name": "two_groups",
+  "rules": [
+   {
+    "id": "S10",
+    "type": "percent_off",
+    "target": {
+     "category": "shirts"
+    },
+    "value_bp": 1000,
+    "group": "g1"
+   },
+   {
+    "id": "S20",
+    "type": "percent_off",
+    "target": {
+     "category": "shirts"
+    },
+    "value_bp": 2000,
+    "group": "g1"
+   },
+   {
+    "id": "C10",
+    "type": "percent_off",
+    "target": {
+     "category": "caps"
+    },
+    "value_bp": 1000,
+    "group": "g2"
+   },
+   {
+    "id": "C30",
+    "type": "percent_off",
+    "target": {
+     "category": "caps"
+    },
+    "value_bp": 3000,
+    "group": "g2"
+   }
+  ],
+  "lines": [
+   {
+    "line_id": "shirt",
+    "sku": "SH1",
+    "category": "shirts",
+    "unit_price": 2000,
+    "qty": 2
+   },
+   {
+    "line_id": "cap",
+    "sku": "CP1",
+    "category": "caps",
+    "unit_price": 1000,
+    "qty": 1
+   }
+  ],
+  "expected_total": 3900,
+  "greedy_wrong": false,
+  "customer": null,
+  "note": ""
+ },
+ {
+  "name": "stackable_amount",
+  "rules": [
+   {
+    "id": "Y",
+    "type": "percent_off",
+    "target": {
+     "category": "shirts"
+    },
+    "value_bp": 4000
+   },
+   {
+    "id": "SA",
+    "type": "amount_off",
+    "target": {
+     "category": "shirts"
+    },
+    "amount": 100,
+    "stackable": true
+   }
+  ],
+  "lines": [
+   {
+    "line_id": "shirt",
+    "sku": "SH1",
+    "category": "shirts",
+    "unit_price": 2000,
+    "qty": 1
+   }
+  ],
+  "expected_total": 1100,
+  "greedy_wrong": false,
+  "customer": null,
+  "note": ""
+ },
+ {
+  "name": "bxgy_not_applicable",
+  "rules": [
+   {
+    "id": "X",
+    "type": "buy_x_get_y",
+    "buy": {
+     "target": {
+      "category": "shirts"
+     },
+     "qty": 2
+    },
+    "get": {
+     "target": {
+      "category": "caps"
+     },
+     "qty": 1
+    }
+   }
+  ],
+  "lines": [
+   {
+    "line_id": "shirt",
+    "sku": "SH1",
+    "category": "shirts",
+    "unit_price": 2000,
+    "qty": 2
+   }
+  ],
+  "expected_total": 4000,
+  "greedy_wrong": false,
+  "customer": null,
+  "note": ""
+ },
+ {
+  "name": "bundle_not_beneficial",
+  "rules": [
+   {
+    "id": "BUN",
+    "type": "bundle_price",
+    "items": [
+     {
+      "target": {
+       "sku": "SH1"
+      },
+      "qty": 1
+     },
+     {
+      "target": {
+       "sku": "CP1"
+      },
+      "qty": 1
+     }
+    ],
+    "price": 3500
+   }
+  ],
+  "lines": [
+   {
+    "line_id": "shirt",
+    "sku": "SH1",
+    "category": "shirts",
+    "unit_price": 2000,
+    "qty": 1
+   },
+   {
+    "line_id": "cap",
+    "sku": "CP1",
+    "category": "caps",
+    "unit_price": 1000,
+    "qty": 1
+   }
+  ],
+  "expected_total": 3000,
+  "greedy_wrong": false,
+  "customer": null,
+  "note": ""
+ },
+ {
+  "name": "b2g1_qty6",
+  "rules": [
+   {
+    "id": "B2G1",
+    "type": "buy_x_get_y",
+    "buy": {
+     "target": {
+      "category": "shirts"
+     },
+     "qty": 2
+    },
+    "get": {
+     "target": {
+      "category": "shirts"
+     },
+     "qty": 1
+    }
+   }
+  ],
+  "lines": [
+   {
+    "line_id": "shirt",
+    "sku": "SH1",
+    "category": "shirts",
+    "unit_price": 2000,
+    "qty": 6
+   }
+  ],
+  "expected_total": 8000,
+  "greedy_wrong": false,
+  "customer": null,
+  "note": ""
+ },
+ {
+  "name": "b2g1_free_is_cheapest",
+  "rules": [
+   {
+    "id": "B2G1",
+    "type": "buy_x_get_y",
+    "buy": {
+     "target": {
+      "category": "shirts"
+     },
+     "qty": 2
+    },
+    "get": {
+     "target": {
+      "category": "shirts"
+     },
+     "qty": 1
+    }
+   }
+  ],
+  "lines": [
+   {
+    "line_id": "shirt",
+    "sku": "SH1",
+    "category": "shirts",
+    "unit_price": 2000,
+    "qty": 2
+   },
+   {
+    "line_id": "shirt2",
+    "sku": "SH2",
+    "category": "shirts",
+    "unit_price": 2500,
+    "qty": 1
+   }
+  ],
+  "expected_total": 4500,
+  "greedy_wrong": false,
+  "customer": null,
+  "note": ""
+ },
+ {
+  "name": "b2g1_five_mixed",
+  "rules": [
+   {
+    "id": "B2G1",
+    "type": "buy_x_get_y",
+    "buy": {
+     "target": {
+      "category": "shirts"
+     },
+     "qty": 2
+    },
+    "get": {
+     "target": {
+      "category": "shirts"
+     },
+     "qty": 1
+    }
+   }
+  ],
+  "lines": [
+   {
+    "line_id": "shirt2",
+    "sku": "SH2",
+    "category": "shirts",
+    "unit_price": 2500,
+    "qty": 3
+   },
+   {
+    "line_id": "shirt",
+    "sku": "SH1",
+    "category": "shirts",
+    "unit_price": 2000,
+    "qty": 2
+   }
+  ],
+  "expected_total": 9000,
+  "greedy_wrong": false,
+  "customer": null,
+  "note": "(2500,2500,2500) frees 2500"
+ },
+ {
+  "name": "bundle_category_slots",
+  "rules": [
+   {
+    "id": "SC",
+    "type": "bundle_price",
+    "items": [
+     {
+      "target": {
+       "category": "shirts"
+      },
+      "qty": 1
+     },
+     {
+      "target": {
+       "category": "caps"
+      },
+      "qty": 1
+     }
+    ],
+    "price": 2500
+   }
+  ],
+  "lines": [
+   {
+    "line_id": "shirt",
+    "sku": "SH1",
+    "category": "shirts",
+    "unit_price": 2000,
+    "qty": 1
+   },
+   {
+    "line_id": "shirt2",
+    "sku": "SH2",
+    "category": "shirts",
+    "unit_price": 2500,
+    "qty": 1
+   },
+   {
+    "line_id": "cap",
+    "sku": "CP1",
+    "category": "caps",
+    "unit_price": 1000,
+    "qty": 1
+   },
+   {
+    "line_id": "cap2",
+    "sku": "CP2",
+    "category": "caps",
+    "unit_price": 1500,
+    "qty": 1
+   }
+  ],
+  "expected_total": 5000,
+  "greedy_wrong": false,
+  "customer": null,
+  "note": "(2500+1500) and (2000+1000) bundles: 1500 + 500"
+ },
+ {
+  "name": "best_per_unit_rule",
+  "rules": [
+   {
+    "id": "S10",
+    "type": "percent_off",
+    "target": {
+     "category": "shirts"
+    },
+    "value_bp": 1000
+   },
+   {
+    "id": "SH25",
+    "type": "percent_off",
+    "target": {
+     "sku": "SH1"
+    },
+    "value_bp": 2500
+   }
+  ],
+  "lines": [
+   {
+    "line_id": "shirt",
+    "sku": "SH1",
+    "category": "shirts",
+    "unit_price": 2000,
+    "qty": 1
+   },
+   {
+    "line_id": "shirt2",
+    "sku": "SH2",
+    "category": "shirts",
+    "unit_price": 2500,
+    "qty": 1
+   }
+  ],
+  "expected_total": 3750,
+  "greedy_wrong": false,
+  "customer": null,
+  "note": ""
+ },
+ {
+  "name": "order_pct_after_items",
+  "rules": [
+   {
+    "id": "Y",
+    "type": "percent_off",
+    "target": {
+     "category": "shirts"
+    },
+    "value_bp": 4000
+   },
+   {
+    "id": "T",
+    "type": "spend_threshold",
+    "threshold": 1000,
+    "value_bp": 1000
+   }
+  ],
+  "lines": [
+   {
+    "line_id": "shirt",
+    "sku": "SH1",
+    "category": "shirts",
+    "unit_price": 2000,
+    "qty": 1
+   }
+  ],
+  "expected_total": 1080,
+  "greedy_wrong": false,
+  "customer": null,
+  "note": ""
+ },
+ {
+  "name": "mixed_everything",
+  "rules": [
+   {
+    "id": "X",
+    "type": "buy_x_get_y",
+    "buy": {
+     "target": {
+      "category": "shirts"
+     },
+     "qty": 2
+    },
+    "get": {
+     "target": {
+      "category": "caps"
+     },
+     "qty": 1
+    }
+   },
+   {
+    "id": "Y",
+    "type": "percent_off",
+    "target": {
+     "category": "shirts"
+    },
+    "value_bp": 4000
+   },
+   {
+    "id": "SOCK2",
+    "type": "bundle_price",
+    "items": [
+     {
+      "target": {
+       "sku": "SK1"
+      },
+      "qty": 2
+     }
+    ],
+    "price": 600
+   },
+   {
+    "id": "T",
+    "type": "spend_threshold",
+    "threshold": 5000,
+    "amount": 500
+   },
+   {
+    "id": "CS5",
+    "type": "percent_off",
+    "target": {
+     "category": "caps"
+    },
+    "value_bp": 500,
+    "stackable": true
+   }
+  ],
+  "lines": [
+   {
+    "line_id": "shirt",
+    "sku": "SH1",
+    "category": "shirts",
+    "unit_price": 2000,
+    "qty": 3
+   },
+   {
+    "line_id": "cap",
+    "sku": "CP1",
+    "category": "caps",
+    "unit_price": 1000,
+    "qty": 1
+   },
+   {
+    "line_id": "socks",
+    "sku": "SK1",
+    "category": "socks",
+    "unit_price": 500,
+    "qty": 2
+   }
+  ],
+  "expected_total": 4650,
+  "greedy_wrong": true,
+  "customer": null,
+  "note": "Y x3 2400 + cap stack 50 + socks 400 + order 500"
+ }
+]

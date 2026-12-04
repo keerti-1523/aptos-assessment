@@ -7,7 +7,7 @@ import pytest
 from app.engine import CustomerCtx, price_cart
 from app.money import spread
 from app.rules import RuleError, compile_ruleset
-from tests.oracle import oracle_total
+from harness.oracle import oracle_total
 
 
 def line(lid, sku, cat, price, qty=1):

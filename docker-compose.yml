@@ -1,0 +1,35 @@
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: promo
+    command: ["postgres", "-c", "max_connections=200"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d promo"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  api1: &api
+    build: .
+    environment:
+      DATABASE_URL: postgresql://postgres:postgres@db:5432/promo
+      REPLICA_ID: api1
+    depends_on:
+      db:
+        condition: service_healthy
+
+  api2:
+    <<: *api
+    environment:
+      DATABASE_URL: postgresql://postgres:postgres@db:5432/promo
+      REPLICA_ID: api2
+
+  lb:
+    image: nginx:1.27-alpine
+    volumes:
+      - ./deploy/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    ports:
+      - "8080:80"
+    depends_on: [api1, api2]

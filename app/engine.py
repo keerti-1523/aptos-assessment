@@ -1,8 +1,9 @@
 """Pricing engine: a pure function from (rule set, cart, customer context) to a priced quote.
 
-No I/O and no randomness, and every iteration order is canonical, so the same input gives
-byte-identical output. The only non-pure input is an optional wall-clock deadline, which can
-only trigger the budget fallback, and the trace reports `truncated` whenever that happens.
+No I/O, no clock and no randomness, and every iteration order is canonical, so the same
+input gives byte-identical output on any machine. The search budget is counted in nodes,
+not milliseconds, for exactly that reason; a time limit would make a truncated result
+depend on CPU speed and load.
 
 Algorithm (DESIGN §4):
   1. index -> candidate rules; reject those whose conditions fail
@@ -20,7 +21,6 @@ from __future__ import annotations
 
 import math
 import sys
-import time
 from dataclasses import dataclass, field
 
 from .money import pct_of, spread
@@ -28,8 +28,7 @@ from .rules import COMBO, ORDER, PER_UNIT, Rule, RuleSet
 
 sys.setrecursionlimit(20000)
 
-NODE_BUDGET = 50_000
-TIME_BUDGET_S = 0.025
+NODE_BUDGET = 20_000  # calibrated so a worst-case quote stays well inside the p95 budget
 GREEDY_CHOICE_CAP = 64
 GREEDY_NODES = 2_000
 
@@ -54,15 +53,14 @@ class _OutOfBudget(Exception):
 
 
 class _Budget:
-    """Search allowance for one quote: NODE_BUDGET nodes or the deadline, whichever comes first.
+    """Search allowance for one quote: NODE_BUDGET deterministic work units.
 
     Once exhausted, all remaining fallback (greedy) work shares one small GREEDY_NODES pool,
     so the worst case per quote is bounded no matter how many clusters/components remain.
     """
 
-    def __init__(self, deadline: float):
+    def __init__(self):
         self.nodes = 0
-        self.deadline = deadline
         self.exhausted = False
         self.greedy_mode = False
         self.greedy_left = GREEDY_NODES
@@ -76,7 +74,7 @@ class _Budget:
         self.nodes += n
         if self.exhausted:
             raise _OutOfBudget
-        if self.nodes > NODE_BUDGET or (self.nodes & 255 == 0 and time.perf_counter() > self.deadline):
+        if self.nodes > NODE_BUDGET:
             self.exhausted = True
             raise _OutOfBudget
 
@@ -391,7 +389,7 @@ class _ItemSearch:
 # ---- entry point -----------------------------------------------------------------------------
 
 def price_cart(ruleset: RuleSet, lines: list[dict], ctx: CustomerCtx = CustomerCtx(),
-               excluded: dict[str, str] | None = None, deadline: float | None = None) -> dict:
+               excluded: dict[str, str] | None = None) -> dict:
     _validate_lines(lines)
     excluded = excluded or {}
     groups = _build_groups(lines)
@@ -406,7 +404,7 @@ def price_cart(ruleset: RuleSet, lines: list[dict], ctx: CustomerCtx = CustomerC
             eligible.append(r)
     tables = _Tables(groups, eligible)
     gross = tables.gross
-    budget = _Budget(deadline if deadline is not None else time.perf_counter() + TIME_BUDGET_S)
+    budget = _Budget()
 
     touch = {r.id: _touched_groups(r, tables) for r in eligible}
     by_group: dict[str, list[Rule]] = {}
